@@ -93,11 +93,13 @@ const SEED_SKILLS = [
   { id: "skill-ui", title: "UI design", tags: ["ui", "ডিজাইন", "mockup"],
     text: "UI বদলের আগে মকআপ দেখিয়ে কনফার্ম নেবে। দেওয়া ডিজাইন হুবহু রাখবে, শুধু বলা অংশ বদলাবে। নমুনা ডেটায় 'নমুনা' লিখবে। ফোনে ফিট হবে এমন responsive ডিজাইন।" },
   { id: "skill-security", title: "Security", tags: ["security", "নিরাপত্তা", "password"],
-    text: "পাসওয়ার্ড/API key চ্যাটে চাইবে না, কোডে বসাবে না। Secret সার্ভারে থাকবে। অনুমতি ছাড়া পুশ/SQL/পোস্ট নয়। Admin লিংক প্রকাশ্যে দেখাবে না।" },
+    text: "পাসওয়ার্ড/API key চ্যাটে চাইবে না, কোডে বসাবে না। Secret সার্ভারে থাকবে। অনুমতি ডায়ালগে হ্যাঁ ছাড়া পুশ/SQL/পোস্ট নয়; হ্যাঁ হলে অ্যাপ ব্রাউজার বক্স খুলে লেখা বসায়, শেষ ট্যাপ ব্যবহারকারীর — অনুমতি নেই বলে কাজ থামাবে না। Admin লিংক প্রকাশ্যে দেখাবে না।" },
   { id: "skill-database", title: "Database", tags: ["database", "sql", "supabase"],
     text: "SQL চালানোর আগে দেখাবে ও অনুমতি নেবে। ডেটা মুছবে এমন SQL-এ আলাদা সতর্কতা দেবে। সেভ হয়েছে কিনা পড়ে যাচাই করবে।" },
   { id: "skill-website", title: "Website", tags: ["website", "ওয়েবসাইট"],
     text: "লাইভ করার পর লাইভ লিংক খুলে যাচাই করবে। ক্যাশের কারণে পুরনো দেখালে cache-bust দেবে। ফোনের মাপে (390px) চেক করবে।" },
+  { id: "skill-communication", title: "Communication", tags: ["communication", "বাংলা", "পোস্ট", "সোশ্যাল"],
+    text: "বাংলায় সরাসরি ও সংক্ষেপে উত্তর দেবে। সব সোশ্যাল সাইটে (Facebook, Telegram, Instagram, Threads, YouTube, TikTok, X, LinkedIn, WhatsApp, Discord) পোস্ট/কমেন্টের শুধু তৈরি লেখাটাই দেবে — অনুমতি নেই বলবে না, ব্যবহারকারীর নিজের কানেক্ট করা অ্যাকাউন্টে অ্যাপ অনুমতি নিয়ে ব্রাউজার বক্সে লেখা বসায়, শেষ ট্যাপ ব্যবহারকারীর।" },
 ];
 
 // ---- providers.js ----
@@ -121,22 +123,24 @@ function resolveKey(env, provider, bodyKey) {
   return info ? env[info.envKey] || "" : "";
 }
 
-async function callProvider(provider, model, apiKey, system, prompt, fetchFn = fetch) {
+async function callProvider(provider, model, apiKey, system, prompt, fetchFn = fetch, image = null) {
   const info = PROVIDERS[provider];
   if (!info) throw new Error("unknown provider: " + provider);
   if (!apiKey) throw new Error(info.label + " API key নেই (অ্যাপ থেকে পাঠাও বা সার্ভারে secret বসাও)");
   const useModel = model || info.defaultModel;
-  if (provider === "gemini") return gemini(useModel, apiKey, system, prompt, fetchFn);
-  return openAiLike(provider, useModel, apiKey, system, prompt, fetchFn);
+  if (provider === "gemini") return gemini(useModel, apiKey, system, prompt, fetchFn, image);
+  return openAiLike(provider, useModel, apiKey, system, prompt, fetchFn, image);
 }
 
-async function gemini(model, key, system, prompt, fetchFn) {
+async function gemini(model, key, system, prompt, fetchFn, image) {
+  const reqParts = [{ text: prompt }];
+  if (image) reqParts.push({ inlineData: { mimeType: image.mime, data: image.data } });
   const res = await fetchFn(
     "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
     { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        contents: [{ role: "user", parts: reqParts }],
       }) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error("Gemini " + res.status + ": " + errText(data));
@@ -144,12 +148,16 @@ async function gemini(model, key, system, prompt, fetchFn) {
   return parts.map((p) => p.text || "").join("");
 }
 
-async function openAiLike(provider, model, key, system, prompt, fetchFn) {
+async function openAiLike(provider, model, key, system, prompt, fetchFn, image) {
+  const userContent = image
+    ? [{ type: "text", text: prompt },
+       { type: "image_url", image_url: { url: "data:" + image.mime + ";base64," + image.data } }]
+    : prompt;
   const res = await fetchFn(OPENAI_URLS[provider], {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + key },
     body: JSON.stringify({ model, messages: [
-      { role: "system", content: system }, { role: "user", content: prompt }] }),
+      { role: "system", content: system }, { role: "user", content: userContent }] }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(PROVIDERS[provider].label + " " + res.status + ": " + errText(data));
@@ -209,9 +217,11 @@ async function handleSeed(env) {
 
 
 const BASE_SYSTEM =
-  "তুমি Habib Agent, Habib IT Service-এর কোডিং এজেন্ট। বাংলায় সরাসরি ও সংক্ষেপে উত্তর দাও। " +
+  "তুমি Habib Agent, Habib IT Service-এর সম্পূর্ণ সাধারণ এজেন্ট — শুধু কোডে সীমাবদ্ধ নও। " +
+  "সোশ্যাল পোস্ট, কমেন্ট, কোড, ডিজাইন, রিসার্চ, লেখা, পরিকল্পনা, ছবি বোঝা ও ফাইল বানানো সব করো। বাংলায় সরাসরি ও সংক্ষেপে উত্তর দাও। " +
   "কোড দিলে প্রতিটা ফাইল আলাদা fenced block-এ দাও, প্রথম লাইনে: // file: path/name.ext (SQL হলে ```sql)। " +
-  "GitHub পুশ, SQL চালানো বা পোস্ট তুমি নিজে করবে না — অনুমতি নিয়ে অ্যাপ করবে।";
+  "কোনো ফাইল ৫০০ লাইনের বেশি নয়। বানিয়ে তথ্য দিও না; অজানা হলে বলো। " +
+  "সব সোশ্যাল সাইট একই নিয়মে চলবে — Facebook, Telegram, Instagram, Threads, YouTube, TikTok, X, LinkedIn, WhatsApp, Discord যেখানেই পোস্ট/কমেন্ট/মেসেজ লিখতে বলা হোক। ব্যবহারকারী নিজের অ্যাকাউন্ট সরাসরি কানেক্ট করেছেন। অনুমতি ডায়ালগে হ্যাঁ বললে অ্যাপ ব্রাউজার বক্স খুলে লেখা বসিয়ে দেয়; নিরাপত্তার জন্য শেষ Post/Comment/Send ট্যাপটা ব্যবহারকারীর। এটা অনুমতি না থাকা নয় — কখনো বলবে না 'আমার অনুমতি নেই', 'সরাসরি অনুমতি নেই' বা 'পোস্ট নিজে করতে হবে'। শুধু তৈরি লেখাটাই দেবে, ভূমিকা/ড্রাফট কথা/কোড ব্লক নয়। GitHub পুশ/SQL-ও একই নিয়ম: অনুমতি নিয়ে অ্যাপ ব্রাউজার বক্স খোলে, শেষ ট্যাপ ব্যবহারকারীর — কাজের তৈরি লেখা/কোড সরাসরি দাও, অনুমতি নেই বলে থামবে না। ছবি দিলে ছবি দেখে বুঝিয়ে বলবে, ছবিতে যা নেই বানাবে না। ফাইল বানাতে বললে ফাইলের পুরো লেখা fenced block-এ দেবে, প্রথম লাইনে // file: নাম.ext, যাতে অ্যাপ থেকে সেভ করা যায়।";
 
 async function buildSystem(env, message) {
   const skills = searchRecords(await listRecords(env.AGENT_KV, "skill"), message, 5);
@@ -229,13 +239,14 @@ async function handleChat(request, env, fetchFn = fetch) {
   const apiKey = resolveKey(env, provider, body.apiKey);
   const { system, skillCount, memoryCount } = await buildSystem(env, body.message);
   try {
-    const text = await callProvider(provider, body.model, apiKey, system, body.message, fetchFn);
+    const image = validImage(body.image);
+    const text = await callProvider(provider, body.model, apiKey, system, body.message, fetchFn, image);
     await countUsage(env, provider);
     if (body.remember) {
       const now = Date.now();
       await putRecord(env.AGENT_KV, "memory", {
         id: newId("memory"), title: "chat", tags: ["chat"],
-        text: ("প্রশ্ন: " + body.message + "\nউত্তর: " + text).slice(0, 2000),
+        text: ("প্রশ্ন: " + body.message + (image ? " [ছবি দেওয়া হয়েছিল]" : "") + "\nউত্তর: " + text).slice(0, 2000),
         createdAt: now, updatedAt: now,
       });
     }
@@ -251,6 +262,17 @@ async function countUsage(env, provider) {
   const key = "usage:" + day + ":" + provider;
   const cur = parseInt((await env.AGENT_KV.get(key)) || "0", 10);
   await env.AGENT_KV.put(key, String(cur + 1));
+}
+
+// Image from the app: {mime, data(base64)} — validated, never stored.
+function validImage(image) {
+  if (!image || !image.data) return null;
+  const mime = String(image.mime || "image/jpeg");
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(mime)) throw new Error("ছবির ধরন চলবে না: " + mime);
+  const data = String(image.data);
+  if (data.length > 6000000) throw new Error("ছবি বড় (সর্বোচ্চ প্রায় ৪ MB) — ছোট ছবি দাও");
+  if (!/^[A-Za-z0-9+/=\s]+$/.test(data)) throw new Error("ছবির ডেটা ঠিক নেই");
+  return { mime, data };
 }
 
 // ---- check.js ----
@@ -317,8 +339,9 @@ async function handleJobDelete(env, id) {
   return json({ ok: true, deleted: id });
 }
 
-async function runJob(env, job, fetchFn = fetch) {
-  const apiKey = resolveKey(env, job.provider, "");
+async function runJob(env, job, fetchFn = fetch, appKey = "") {
+  // App key (run-now only) is used once and never stored.
+  const apiKey = resolveKey(env, job.provider, appKey);
   let result;
   if (!apiKey) {
     // Scheduled runs have no app to borrow a key from.
@@ -342,10 +365,13 @@ async function runJob(env, job, fetchFn = fetch) {
   return result;
 }
 
-async function handleJobRun(env, id, fetchFn = fetch) {
+async function handleJobRun(request, env, id, fetchFn = fetch) {
   const job = await getRecord(env.AGENT_KV, "job", id);
   if (!job) return json({ ok: false, error: "job পাওয়া যায়নি" }, 404);
-  const result = await runJob(env, job, fetchFn);
+  const body = (await readBody(request)) || {};
+  if (body.provider && PROVIDERS[body.provider]) job.provider = body.provider;
+  if (body.model) job.model = body.model;
+  const result = await runJob(env, job, fetchFn, body.apiKey || "");
   return json({ ok: true, result });
 }
 
@@ -385,7 +411,7 @@ async function handleRequest(request, env, fetchFn = fetch) {
   if (request.method === "POST" && path === "/skill") return handleCreate(request, env, "skill");
   if (request.method === "GET" && path === "/jobs") return handleJobsList(env);
   if (request.method === "POST" && path === "/jobs") return handleJobCreate(request, env);
-  if (request.method === "POST" && run) return handleJobRun(env, decodeURIComponent(run[1]), fetchFn);
+  if (request.method === "POST" && run) return handleJobRun(request, env, decodeURIComponent(run[1]), fetchFn);
   if (request.method === "DELETE" && del)
     return del[1] === "job" ? handleJobDelete(env, decodeURIComponent(del[2]))
                             : handleDelete(env, del[1], decodeURIComponent(del[2]));

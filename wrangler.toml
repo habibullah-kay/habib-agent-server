@@ -1,0 +1,20 @@
+name = "habib-agent"
+main = "worker-single.js"
+compatibility_date = "2026-12-30"
+
+# Create the KV namespace first, then paste its id here:
+#   npx wrangler kv namespace create AGENT_KV
+[[kv_namespaces]]
+binding = "AGENT_KV"
+id = "8d7acc04c31e44229464e22c91df2eb8"
+
+# Scheduled jobs are checked every 5 minutes.
+[triggers]
+crons = ["*/5 * * * *"]
+
+# Secrets are NOT written here. Set them with:
+#   npx wrangler secret put AGENT_SECRET
+#   npx wrangler secret put GEMINI_API_KEY        (optional, for scheduled jobs)
+#   npx wrangler secret put OPENROUTER_API_KEY    (optional)
+#   npx wrangler secret put CEREBRAS_API_KEY      (optional)
+#   npx wrangler secret put GROQ_API_KEY          (optional)
