@@ -1,5 +1,5 @@
 name = "habib-agent"
-main = "worker-single.js"
+main = "src/worker.js"
 compatibility_date = "2026-12-30"
 
 # Create the KV namespace first, then paste its id here:
