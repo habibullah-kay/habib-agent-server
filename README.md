@@ -23,6 +23,11 @@ one module per section. `wrangler.toml` points at `src/worker.js`.
 
 ## Setup
 
+Live deployment: **https://habib-agent.habibit.workers.dev** — check it with
+`curl -s https://habib-agent.habibit.workers.dev/health`. The account subdomain
+is `habibit`; `habib-agent` on its own is not a hostname (browsers report
+`DNS_PROBE_FINISHED_NXDOMAIN`).
+
 ```sh
 npx wrangler kv namespace create AGENT_KV     # paste the id into wrangler.toml
 npx wrangler secret put AGENT_SECRET          # required, otherwise every call is 401

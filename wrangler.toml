@@ -1,5 +1,11 @@
 name = "habib-agent"
 main = "src/worker.js"
+
+# Live deployment (verified 2027-01-02): health returns ok/kv/secretSet true
+#   https://habib-agent.habibit.workers.dev
+#   curl -s https://habib-agent.habibit.workers.dev/health
+# Note the account subdomain is "habibit" — "habib-agent" alone is not a host.
+# Deploy after changing src/:  npx wrangler deploy
 compatibility_date = "2026-12-30"
 
 # Create the KV namespace first, then paste its id here:
